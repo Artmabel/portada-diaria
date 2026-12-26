@@ -1,0 +1,89 @@
+# Guarda la portada pública del Banco Central de Venezuela tal como llega, con el certificado verificado.
+# Sin claves y sin acciones de terceros: solo bash, curl, openssl y git.
+name: Lector
+
+on:
+  schedule:
+    # Hora UTC. En Caracas: 21:07, 06:07 y 19:07.
+    - cron: '7 1,10,23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lector
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lector:
+    name: Leer y guardar la portada
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      URL_BCV: https://www.bcv.org.ve/
+      RAICES: /etc/ssl/certs/ca-certificates.crt
+      # Huella SHA-256 de intermedio.pem. Se cambia a la vez que el archivo (ver README).
+      HUELLA: 65:42:D1:76:BE:D5:0F:19:3C:0C:E2:97:AE:44:EC:D8:A0:A8:6B:EC:2E:DE:68:27:69:34:40:59:B4:E7:85:30
+    steps:
+      - name: Sacar el repositorio
+        run: git clone --quiet --depth 1 --branch main "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" copia
+
+      - name: Comprobar la huella del intermedio
+        working-directory: copia
+        run: |
+          huella=$(openssl x509 -in intermedio.pem -noout -fingerprint -sha256 | cut -d= -f2)
+          if [ "$huella" != "$HUELLA" ]; then
+            echo "::error::La huella de intermedio.pem no es la escrita en lector.yml. Es $huella"
+            exit 1
+          fi
+
+      - name: Comprobar el intermedio contra las raíces del sistema
+        working-directory: copia
+        run: |
+          openssl verify -no-CApath -CAfile "$RAICES" intermedio.pem
+          # Se copia solo el certificado comprobado: si el archivo trajera otro detrás, no entra.
+          { cat "$RAICES"; openssl x509 -in intermedio.pem; } > "$RUNNER_TEMP/confianza.pem"
+
+      - name: Pedir la portada
+        run: |
+          salida=0
+          codigo=$(curl -sS --proto '=https' --max-time 30 --max-filesize 2000000 \
+            --cacert "$RUNNER_TEMP/confianza.pem" \
+            -o "$RUNNER_TEMP/portada.html" -w '%{http_code}' "$URL_BCV") || salida=$?
+          echo "curl: salida $salida, código $codigo"
+          if [ "$salida" -eq 60 ]; then
+            echo "::error::El certificado del BCV no pasó la verificación. Su emisor está abajo; el README dice qué hacer."
+            # Solo para mostrarlo: nada de lo que se lee aquí se usa ni se guarda.
+            servidor=${URL_BCV#https://}; servidor=${servidor%%/*}
+            timeout 30 openssl s_client -connect "$servidor:443" -servername "$servidor" </dev/null 2>/dev/null \
+              | openssl x509 -noout -subject -issuer -dates -ext authorityInfoAccess | sed 's/^/| /' \
+              || echo "No se pudo leer el certificado."
+          fi
+          [ "$salida" -eq 0 ] || exit "$salida"
+          if [ "$codigo" != 200 ]; then
+            echo "::error::El BCV contestó $codigo, no 200. La copia anterior queda igual."
+            exit 1
+          fi
+
+      - name: Guardar la portada si cambió
+        working-directory: copia
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/portada.html" portada.html
+          sha256sum portada.html
+          git add portada.html
+          if git diff --cached --quiet; then
+            echo "La portada no cambió."
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet -m "Portada del $(date -u '+%F %H:%M') UTC"
+          git push --quiet "https://x-access-token:$TOKEN@${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY.git" HEAD:main
+          echo "Portada guardada."
