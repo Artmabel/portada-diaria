@@ -2,7 +2,7 @@
 
 Copia diaria de la portada pública del [Banco Central de Venezuela](https://www.bcv.org.ve/), tal como llega, en `portada.html`. No es un sitio oficial del BCV. La fuente es siempre su página.
 
-El trabajo `.github/workflows/lector.yml` corre tres veces al día (01:07, 10:07 y 23:07 UTC; GitHub puede retrasarlo) y también a mano: **Actions → Lector → Run workflow**. Comprueba el certificado, pide la página y la guarda si cambió. No la interpreta, no usa claves y, si algo falla, deja la copia anterior como estaba.
+El trabajo `.github/workflows/lector.yml` corre cada hora, en el minuto 7 (GitHub puede retrasarlo o saltarse alguna) y también a mano: **Actions → Lector → Run workflow**. Comprueba el certificado, pide la página y la guarda si cambió. No la interpreta, no usa claves y, si algo falla, deja la copia anterior como estaba.
 
 ## Si una corrida sale en rojo
 

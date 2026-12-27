@@ -4,8 +4,8 @@ name: Lector
 
 on:
   schedule:
-    # Hora UTC. En Caracas: 21:07, 06:07 y 19:07.
-    - cron: '7 1,10,23 * * *'
+    # Cada hora: GitHub retrasa o se salta corridas, y así una perdida no importa.
+    - cron: '7 * * * *'
   workflow_dispatch:
 
 permissions:
